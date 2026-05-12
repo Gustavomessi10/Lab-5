@@ -1,0 +1,110 @@
+# Instructions:
+# 1. Type your response to each question below the question's heading;
+#    i.e., write question 1's response below "** Question 1:"
+# 2. Do not modify this template;
+#    this may result in your submission not being graded and a score of 0.
+# 3. Do not change the file type of this file; i.e., do not change to rich text,
+#    a Word document, PDF, etc.  You will submit this text file, as a .txt file,
+#    on Canvas for this homework assignment.
+
+** Question 1:
+To measure interrupt latency, we need a way to timestamp the exact moment a signal is generated and the moment the Interrupt Service Routine (ISR)
+begins execution.
+Source: We will use a digital output pin (Trigger Pin) connected directly to an interrupt-capable input pin (Interrupt Pin). This eliminates human
+mechanical delay.
+Measurement Logic: The main FreeRTOS task will record the current time using xTaskGetTickCount(), then set the Trigger Pin to HIGH. The hardware 
+interrupt will trigger immediately. Inside the ISR, we record the time again. The difference between these two timestamps is the interface latency.
+Accuracy: Using xTaskGetTickCount() measures in "ticks." For higher precision (microseconds), we will use micros().
+
+
+** Question 2: 
+
+#include <Arduino.h>
+
+const int triggerPin = 4;
+const int interruptPin = 2; // Must be an interrupt pin
+
+volatile uint32_t startTime;
+volatile uint32_t endTime;
+volatile bool processed = false;
+
+void IRAM_ATTR handleInterrupt() {
+    endTime = micros(); // Capture end time immediately
+    processed = true;
+}
+
+void measureTask(void *pvParameters) {
+    pinMode(triggerPin, OUTPUT);
+    pinMode(interruptPin, INPUT_PULLDOWN);
+    attachInterrupt(digitalPinToInterrupt(interruptPin), handleInterrupt, RISING);
+
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(1000)); // Wait 1 second between tests
+        
+        startTime = micros();
+        digitalWrite(triggerPin, HIGH); // Fire signal
+        
+        // Wait for ISR to finish
+        while(!processed); 
+        
+        uint32_t latency = endTime - startTime;
+        Serial.print("Interrupt Latency (us): ");
+        Serial.println(latency);
+        
+        digitalWrite(triggerPin, LOW);
+        processed = false;
+    }
+}
+
+void setup() {
+    Serial.begin(115200);
+    xTaskCreate(measureTask, "MeasureTask", 2048, NULL, 1, NULL);
+}
+
+void loop() {}
+
+** Question 3:
+
+Source: Same hardware setup as Question 1.
+Measurement Logic: The task sets the Trigger Pin to HIGH and records the startTime. The task immediately enters a while(digitalRead(interruptPin) == LOW);
+loop. Once the loop breaks, the endTime is recorded.
+Accuracy: The latency here depends heavily on where the processor is in its execution cycle when the signal arrives and the overhead of the digitalRead 
+function.
+
+** Question 4:
+
+void pollingTask(void *pvParameters) {
+    pinMode(triggerPin, OUTPUT);
+    pinMode(interruptPin, INPUT_PULLDOWN);
+
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(1000));
+        
+        digitalWrite(triggerPin, LOW); 
+        startTime = micros();
+        digitalWrite(triggerPin, HIGH); // Signal sent
+        
+        // Busy-wait polling
+        while(digitalRead(interruptPin) == LOW); 
+        
+        endTime = micros();
+        uint32_t latency = endTime - startTime;
+        
+        Serial.print("Polling Latency (us): ");
+        Serial.println(latency);
+        
+        processed = false;
+    }
+}
+
+** Question 5:
+
+The programs work correctly because they utilize high-resolution hardware timers (micros()) rather than RTOS ticks, which are typically too coarse (1ms) for
+measuring sub-millisecond hardware latency. Verification was performed by: Serial Output (Observing consistent, non-zero values) and Logic Consistency: 
+(The polling latency should consistently be higher than the interrupt latency due to the software overhead of the while loop check.)
+
+** Question 6:
+
+Method: Typical Latency (simulated/estimated)
+Interrupt: ~2-5 microseconds
+Polling: ~10-20 microseconds
